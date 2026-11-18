@@ -44,7 +44,7 @@ use cxsfm_ui::tool::ToolChrome;
 use cxsfm_sys::unity::UnityCache;
 use live::{LiveReader, LiveStatus};
 use model::{ExploreReq, ExploreView, HudConfig, Mode, Values};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Control-window tabs.
@@ -64,7 +64,7 @@ pub(crate) struct Status {
 }
 
 /// Mod version (shown on the phone; bump with its features).
-pub const VERSION: &str = "0.4.1";
+pub const VERSION: &str = "0.5.0";
 
 pub struct HudMod {
     pub(crate) enabled: AtomicBool,
@@ -97,6 +97,9 @@ pub struct HudMod {
     /// Live values (tick reads at the config fps, render clones).
     pub(crate) live: Mutex<Values>,
     pub(crate) live_status: Mutex<LiveStatus>,
+    /// Game's own HUD on screen (tick probes, render reads): 0 =
+    /// unknown, 1 = shown, 2 = hidden.
+    pub(crate) game_hud: AtomicU8,
     /// Tick-only reader state (bounded root-pointer exception).
     pub(crate) reader: Mutex<LiveReader>,
 }
@@ -127,6 +130,7 @@ impl HudMod {
             save_status: Mutex::new(None),
             live: Mutex::new(Values::default()),
             live_status: Mutex::new(LiveStatus::default()),
+            game_hud: AtomicU8::new(0),
             reader: Mutex::new(LiveReader::default()),
         }
     }
@@ -240,7 +244,25 @@ impl HudMod {
         };
         // SAFETY: attached tick thread; the tick never runs mod updates
         // during teardown. Reader rules: see `live` module docs.
-        let (values, status) = unsafe { lock(&self.reader).read_all(api, &cache, &cfg.sources, t) };
+        let follow = cfg.huds.iter().any(|h| h.enabled && h.follow_game_hud);
+        let (values, status, shown) = {
+            let mut reader = lock(&self.reader);
+            // SAFETY: as above; the probe only runs on roots `read_all`
+            // just validated, read-only getters (live module docs).
+            unsafe {
+                let (values, status) = reader.read_all(api, &cache, &cfg.sources, t);
+                let shown = if follow { reader.probe_shown(api, &cache, t) } else { None };
+                (values, status, shown)
+            }
+        };
+        self.game_hud.store(
+            match shown {
+                Some(true) => 1,
+                Some(false) => 2,
+                None => 0,
+            },
+            Ordering::Relaxed,
+        );
         *lock(&self.live) = values;
         *lock(&self.live_status) = status;
     }
@@ -313,6 +335,7 @@ impl Mod for HudMod {
         *lock(&self.reader) = LiveReader::default();
         *lock(&self.live) = Values::default();
         *lock(&self.live_status) = LiveStatus::default();
+        self.game_hud.store(0, Ordering::Relaxed);
         cxsfm_api::log_line("hud: off");
     }
 }

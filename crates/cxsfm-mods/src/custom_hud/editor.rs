@@ -1010,6 +1010,16 @@ fn hud_props(pr: &mut Props, ui: &mut egui::Ui, h: &mut Hud) {
     pr.num(ui, ed(c, "opacity"), "opacity", &mut h.opacity, 0.01, 0.0..=1.0);
     pr.color(ui, ed(c, "background"), "background", &mut h.background);
     pr.toggle(ui, ed(c, "hide_missing"), "hide_when_missing", &mut h.hide_when_missing);
+    pr.toggle(ui, ed(c, "follow_game_hud"), "follow_game_hud", &mut h.follow_game_hud);
+    for (label, key, v) in [("show_if", "show_if", &mut h.show_if), ("hide_if", "hide_if", &mut h.hide_if)] {
+        ui.horizontal(|ui| {
+            Props::label(ui, ed(c, label));
+            let resp = ui.add(egui::TextEdit::singleline(v).hint_text(ed(c, "cond_hint")).desired_width(170.0));
+            if resp.changed() {
+                pr.put(key, Val::Str(v.trim().to_string()));
+            }
+        });
+    }
 }
 
 const ALIGNS3: [(Align, &str, &str); 3] =

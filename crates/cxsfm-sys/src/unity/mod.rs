@@ -53,7 +53,7 @@ pub use camera::{
     cm_vcam_priority, get_fov, main_camera, set_fov, world_to_screen,
 };
 pub use object::{
-    all_transforms, ancestor_canvasgroup, beh_get_enabled, beh_set_enabled, canvasgroup_get_alpha, canvasgroup_set_alpha,
+    all_transforms, ancestor_canvasgroup, ui_shown, beh_get_enabled, beh_set_enabled, canvasgroup_get_alpha, canvasgroup_set_alpha,
     collider_list, component_active, component_gameobject, get_instance_id, go_active, go_find,
     go_get_component, go_set_active, go_transform, graphic_get_color, graphic_set_color,
     object_alive, object_name, tr_child, tr_child_count, tr_find, tr_get_local_euler,
@@ -196,6 +196,8 @@ pub struct UnityCache {
     pub m_canvasgroup_get_alpha: *mut std::ffi::c_void,
     /// `CanvasGroup.set_alpha(float)` (1 arg, optional).
     pub m_canvasgroup_set_alpha: *mut std::ffi::c_void,
+    /// `UnityEngine.Canvas` class (optional — "is this UI shown").
+    pub canvas_klass: *mut std::ffi::c_void,
     /// `SceneManager.GetActiveScene()` (static, optional — root walk).
     pub m_scene_get_active: *mut std::ffi::c_void,
     /// `SceneManager.GetSceneCount()` (static, optional — all scenes).
@@ -585,6 +587,9 @@ pub unsafe fn init(
                 il2cpp::get_method(api, canvasgroup_klass, "set_alpha", 1),
             )
         };
+        let canvas_klass = il2cpp::find_class(api, domain, Some("UnityEngine.UIModule"), "UnityEngine", "Canvas")
+            .or_else(|| il2cpp::find_class(api, domain, None, "UnityEngine", "Canvas"))
+            .unwrap_or(std::ptr::null_mut());
         // HUD scale-zero hiding: child lookup + localScale get/set.
         // Same struct-by-address shapes as the setters above.
         let (m_tr_find, m_tr_get_local_scale, m_tr_set_local_scale) =
@@ -845,6 +850,7 @@ pub unsafe fn init(
             canvasgroup_klass,
             m_canvasgroup_get_alpha: m_canvasgroup_get_alpha.unwrap_or(std::ptr::null_mut()),
             m_canvasgroup_set_alpha: m_canvasgroup_set_alpha.unwrap_or(std::ptr::null_mut()),
+            canvas_klass,
             m_scene_get_active: m_scene_get_active.unwrap_or(std::ptr::null_mut()),
             m_scene_get_count: m_scene_get_count.unwrap_or(std::ptr::null_mut()),
             m_scene_get_at: m_scene_get_at.unwrap_or(std::ptr::null_mut()),

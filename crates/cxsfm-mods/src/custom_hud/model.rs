@@ -395,6 +395,15 @@ pub(crate) struct Hud {
     pub(crate) background: Color32,
     /// Hide while no game value is available (menus, loading).
     pub(crate) hide_when_missing: bool,
+    /// Hide while the game hides its own HUD (phone, cinematic camera,
+    /// garage, dealership…): see `live::LiveReader::probe_shown`.
+    pub(crate) follow_game_hud: bool,
+    /// Shown only while this `[states]` entry (or source, non-zero) is
+    /// active; empty = always.
+    pub(crate) show_if: String,
+    /// Hidden while this `[states]` entry (or source, non-zero) is
+    /// active; empty = never.
+    pub(crate) hide_if: String,
     pub(crate) widgets: Vec<Placed>,
     /// Position of this `[[hud]]` in the file (editor writes).
     pub(crate) index: usize,
@@ -461,6 +470,34 @@ impl StateDef {
         }
         ((t * f64::from(self.blink) * 2.0).floor() as i64).rem_euclid(2) == 0
     }
+}
+
+/// `show_if` / `hide_if` condition `name`: a `[states]` entry (no
+/// blink), else a value read as "non-zero". `None` = unknown name or no
+/// value yet.
+pub(crate) fn condition(name: &str, states: &[StateDef], v: &Values) -> Option<bool> {
+    if let Some(s) = states.iter().find(|s| s.name == name) {
+        return v.get(&s.source).map(|_| s.active(v, f64::NAN));
+    }
+    v.get(name).map(|x| x != 0.0)
+}
+
+/// Whether HUD `h` shows this frame. `game_hud` = the game's own HUD
+/// visibility (`None` = unknown → not hidden by it).
+pub(crate) fn hud_visible(h: &Hud, states: &[StateDef], v: &Values, game_hud: Option<bool>) -> bool {
+    if h.hide_when_missing && v.is_empty() {
+        return false;
+    }
+    if h.follow_game_hud && game_hud == Some(false) {
+        return false;
+    }
+    if !h.show_if.is_empty() && condition(&h.show_if, states, v) != Some(true) {
+        return false;
+    }
+    if !h.hide_if.is_empty() && condition(&h.hide_if, states, v) == Some(true) {
+        return false;
+    }
+    true
 }
 
 /// Copy of `w` with its main colour replaced (alert): fill/needle/text
@@ -1435,6 +1472,9 @@ pub(crate) fn parse_config(text: &str) -> Result<(HudConfig, Vec<String>), Strin
             opacity: f.f32("opacity", 1.0).clamp(0.0, 1.0),
             background: f.color("background", Color32::TRANSPARENT),
             hide_when_missing: f.bool("hide_when_missing", true),
+            follow_game_hud: f.bool("follow_game_hud", true),
+            show_if: f.str("show_if", "").trim().to_string(),
+            hide_if: f.str("hide_if", "").trim().to_string(),
             widgets: Vec::new(),
             index: i,
             slots: 0,
@@ -1467,6 +1507,15 @@ pub(crate) fn parse_config(text: &str) -> Result<(HudConfig, Vec<String>), Strin
                 None => warnings.push(format!("{wctx}: pas une table, ignoré")),
             }
         }
+        for cond in [&hud.show_if, &hud.hide_if] {
+            let known = cond.is_empty()
+                || states.iter().any(|s| &s.name == cond)
+                || sources.iter().any(|s| &s.name == cond)
+                || derived.iter().any(|d| &d.name == cond);
+            if !known {
+                warnings.push(format!("{ctx}: condition `{cond}` absente de [states] / [sources]"));
+            }
+        }
         huds.push(hud);
     }
     if mode == Mode::Live && sources.is_empty() && !huds.is_empty() {
@@ -1494,6 +1543,10 @@ pub(crate) const DEFAULT_CONFIG: &str = r##"# CXSFM — HUD personnalisés (rech
 # top_right, left, center, right, bottom_left, bottom, bottom_right),
 # décalée de `offset` (px). Les widgets se placent DANS la boîte (`pos`).
 # `hide_when_missing` (défaut true) cache le HUD hors course (menus).
+# `follow_game_hud` (défaut true) le cache quand le jeu cache son propre
+# HUD (phone, caméra cinématique, garage, concessionnaire…).
+# `show_if = "état"` : visible seulement quand cet état [states] (ou une
+# source non nulle) est actif ; `hide_if = "état"` : caché quand il l'est.
 #
 # Widgets :
 #   type = "bar"  : source = nom, min / max / redline = nombre OU nom de
@@ -1938,6 +1991,48 @@ anchor = "nowhere"
         assert_eq!(t[1].major, None);
         assert_eq!(tick_label(4, 8, 0.0, 8.0, 0), "4");
         assert_eq!(tick_label(1, 4, 0.0, 1.0, 2), "0.25");
+    }
+
+    #[test]
+    fn hud_visibility_rules() {
+        let text = r##"
+mode = "demo"
+[sources]
+photo = "UIPhoto/m_isOpen"
+[states]
+pause = { source = "speed", below = 0.5 }
+[[hud]]
+name = "a"
+show_if = "pause"
+hide_if = "photo"
+[[hud]]
+name = "b"
+follow_game_hud = false
+hide_when_missing = false
+[[hud]]
+name = "c"
+show_if = "nope"
+"##;
+        let (cfg, w) = parse_config(text).unwrap();
+        assert_eq!(w.len(), 1, "{w:?}"); // `nope` unknown
+        let (a, b) = (&cfg.huds[0], &cfg.huds[1]);
+        assert!(a.follow_game_hud && !b.follow_game_hud);
+        assert_eq!((a.show_if.as_str(), a.hide_if.as_str()), ("pause", "photo"));
+        let st = &cfg.states;
+        let mut v = Values::default();
+        // No value at all: hidden unless hide_when_missing is off.
+        assert!(!hud_visible(a, st, &v, None));
+        assert!(hud_visible(b, st, &v, Some(false)), "b ignores the game HUD");
+        v.set("speed", 0.0);
+        assert!(hud_visible(a, st, &v, None));
+        assert!(hud_visible(a, st, &v, Some(true)));
+        assert!(!hud_visible(a, st, &v, Some(false)), "game HUD hidden → hidden");
+        v.set("photo", 1.0);
+        assert!(!hud_visible(a, st, &v, None), "hide_if active");
+        v.set("photo", 0.0);
+        v.set("speed", 80.0);
+        assert!(!hud_visible(a, st, &v, None), "show_if inactive");
+        assert!(!hud_visible(&cfg.huds[2], st, &v, None), "unknown show_if never shows");
     }
 
     #[test]

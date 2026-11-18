@@ -55,6 +55,10 @@ nix develop --command bash -c 'cargo test --workspace --lib'
   once the instance is gone, ≤ once / 5 s: a periodic (2 s) re-search
   crashed the game while driving (the game creates/destroys objects
   continuously). Do not extend this pattern to writes.
+  Second exception (user agreement 2026-11-17): `follow_game_hud`
+  calls READ-ONLY getters on that kept root (`activeInHierarchy`,
+  `CanvasGroup.alpha`, `Canvas.enabled` up its parents) ≤ 4×/s, after
+  the same checks (`LiveReader::probe_shown`, `unity::ui_shown`).
 - **No Unity call from the present thread**; the tick skips all IL2CPP
   during teardown (domain killed before Vulkan).
 - **No unbounded arithmetic on the render path** (`checked`/saturating

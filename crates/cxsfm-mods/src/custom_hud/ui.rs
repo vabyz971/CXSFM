@@ -580,10 +580,15 @@ impl HudMod {
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
         } else if let Some(cfg) = shown {
             let active: Vec<&str> = cfg.states.iter().filter(|s| s.active(&values, t)).map(|s| s.name.as_str()).collect();
+            let game_hud = match self.game_hud.load(std::sync::atomic::Ordering::Relaxed) {
+                1 => Some(true),
+                2 => Some(false),
+                _ => None,
+            };
             let mut any = false;
             for (i, h) in cfg.huds.iter().enumerate().filter(|(_, h)| h.enabled) {
                 any = true;
-                if h.hide_when_missing && values.is_empty() {
+                if !super::model::hud_visible(h, &cfg.states, &values, game_hud) {
                     continue;
                 }
                 draw_hud(ctx, &hud_painter(ctx, i), h, &values, &active);

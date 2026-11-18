@@ -17,7 +17,13 @@
 //! - reads are raw field copies (`il2cpp_field_get_value`): no getter,
 //!   no managed code, no allocation, never a write. A `string` value
 //!   field is copied out of the managed string (UTF-16 → UTF-8,
-//!   capped at [`MAX_TEXT`] characters) and becomes a text source.
+//!   capped at [`MAX_TEXT`] characters) and becomes a text source;
+//! - SECOND EXCEPTION (user-approved 2026-11-17): "follow the game HUD"
+//!   ([`LiveReader::probe_shown`]) calls READ-ONLY Unity getters on the
+//!   kept root (`activeInHierarchy`, then `CanvasGroup.alpha` /
+//!   `Canvas.enabled` up its parents), at most every
+//!   [`SHOWN_EVERY_TICKS`] (~4 Hz), after the same validity checks.
+//!   Still never a write, never a search.
 
 use super::bind::is_unity_object;
 use super::model::{SourceDef, Values, decode_number, primitive_size, te};
@@ -30,6 +36,10 @@ use std::collections::HashMap;
 pub(crate) const MISSING_RETRY_TICKS: u64 = 300;
 /// Class lookup retry cadence when a root class is unknown (~10 s).
 const CLASS_RETRY_TICKS: u64 = 600;
+/// "Is the game's HUD on screen" probe cadence (ticks, ~4 Hz).
+pub(crate) const SHOWN_EVERY_TICKS: u64 = 15;
+/// Parents climbed by that probe (HUD panel → its canvas root).
+const SHOWN_CLIMB: usize = 12;
 /// Text sources longer than this are cut (characters).
 const MAX_TEXT: usize = 512;
 
@@ -68,6 +78,8 @@ pub(crate) struct LiveReader {
     roots: HashMap<String, RootSlot>,
     fields: HashMap<(usize, String), Option<FieldSlot>>,
     unity_class: HashMap<usize, bool>,
+    /// Last "game HUD shown" probe: `(result, tick)`.
+    shown: Option<(Option<bool>, u64)>,
 }
 
 /// What the control window shows about live reading.
@@ -151,6 +163,56 @@ impl LiveReader {
             }
             Some(p)
         }
+    }
+
+    /// Is the game's own HUD on screen? Probes every kept root instance
+    /// (already found by [`read_all`](Self::read_all)) at most every
+    /// [`SHOWN_EVERY_TICKS`]; in between the last answer is served.
+    /// `Some(true)` = at least one root shown, `Some(false)` = every
+    /// probed root hidden (phone, cinematic, garage…), `None` = unknown
+    /// (no root, getters missing) — callers must not hide on `None`.
+    ///
+    /// # Safety
+    /// Attached tick thread, never during teardown.
+    pub(crate) unsafe fn probe_shown(&mut self, api: &Il2cppApi, cache: &UnityCache, tick: u64) -> Option<bool> {
+        if let Some((r, at)) = self.shown
+            && tick.saturating_sub(at) < SHOWN_EVERY_TICKS
+        {
+            return r;
+        }
+        let mut any_shown = false;
+        let mut any_hidden = false;
+        for slot in self.roots.values() {
+            if slot.inst == 0 {
+                continue;
+            }
+            let p = slot.inst as Ptr;
+            // SAFETY: same validity gate as `root` before any call;
+            // getters only (second exception, module docs).
+            let r = unsafe {
+                let valid = cxsfm_sys::memory::ptr_readable(slot.inst, 16)
+                    && cxsfm_sys::unity::object_alive(api, cache, p) == Some(true)
+                    && il2cpp::object_class(api, p).map(|k| k as usize) == Some(slot.klass);
+                if valid { cxsfm_sys::unity::ui_shown(api, cache, p, SHOWN_CLIMB) } else { None }
+            };
+            match r {
+                Some(true) => any_shown = true,
+                Some(false) => any_hidden = true,
+                None => {}
+            }
+        }
+        let r = if any_shown {
+            Some(true)
+        } else if any_hidden {
+            Some(false)
+        } else {
+            None
+        };
+        if self.shown.map(|(old, _)| old) != Some(r) && r.is_some() {
+            cxsfm_api::log_line(&format!("hud: HUD du jeu {}", if r == Some(true) { "affiché" } else { "masqué" }));
+        }
+        self.shown = Some((r, tick));
+        r
     }
 
     unsafe fn field(&mut self, api: &Il2cppApi, cls: Ptr, name: &str) -> Option<FieldSlot> {

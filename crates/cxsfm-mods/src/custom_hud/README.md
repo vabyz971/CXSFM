@@ -53,6 +53,9 @@ Each `[[hud]]` is a **box** placed on the screen:
 | `opacity` | opacity of the whole HUD | `1.0` |
 | `background` | box background | transparent |
 | `hide_when_missing` | hide the HUD while no value is read (menus, loading) | `true` |
+| `follow_game_hud` | hide the HUD while the game hides its own (phone, cinematic camera, garage, dealership…): the kept roots of `[sources]` (e.g. `UITachometer`) are checked ~4×/s — object active, no `Canvas` off, no `CanvasGroup` faded out up its parents (read-only) | `true` |
+| `show_if` | shown only while this `[states]` entry (or a source, non-zero) is active | — |
+| `hide_if` | hidden while this `[states]` entry (or a source, non-zero) is active | — |
 
 The box corner matching the anchor sits on that screen corner, then
 `offset` moves it (`offset = [-48, -48]` with `bottom_right` = 48 px

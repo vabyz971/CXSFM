@@ -797,6 +797,57 @@ pub unsafe fn canvasgroup_set_alpha(
     }
 }
 
+/// Whether a UI component is actually on screen, READ-ONLY: its
+/// GameObject active in the hierarchy, and no `Canvas` switched off nor
+/// `CanvasGroup` faded out (alpha < 0.01) on its own object or up to
+/// `max_climb` parents — the three ways a game hides a HUD panel.
+/// `None` = undeterminable (missing getter, dead level): the caller
+/// must not treat it as hidden. Every level alive-checked.
+///
+/// # Safety
+/// Same contract as `super::init`; `comp` alive-checked by the caller.
+pub unsafe fn ui_shown(
+    api: &Il2cppApi,
+    cache: &UnityCache,
+    comp: *mut std::ffi::c_void,
+    max_climb: usize,
+) -> Option<bool> {
+    // SAFETY: attached tick thread; getters only, consumed immediately.
+    unsafe {
+        if !component_active(api, cache, comp)? {
+            return Some(false);
+        }
+        let go = component_gameobject(api, cache, comp)?;
+        let mut t = go_transform(api, cache, go)?;
+        for _ in 0..=max_climb {
+            if object_alive(api, cache, t) != Some(true) {
+                return None;
+            }
+            let go = component_gameobject(api, cache, t)?;
+            if object_alive(api, cache, go) != Some(true) {
+                return None;
+            }
+            if let Some(cg) = go_get_component(api, cache, go, cache.canvasgroup_klass)
+                && object_alive(api, cache, cg) == Some(true)
+                && canvasgroup_get_alpha(api, cache, cg).is_some_and(|a| a < 0.01)
+            {
+                return Some(false);
+            }
+            if let Some(cv) = go_get_component(api, cache, go, cache.canvas_klass)
+                && object_alive(api, cache, cv) == Some(true)
+                && beh_get_enabled(api, cache, cv) == Some(false)
+            {
+                return Some(false);
+            }
+            match tr_parent(api, cache, t) {
+                Some(p) => t = p,
+                None => return Some(true),
+            }
+        }
+        Some(true)
+    }
+}
+
 /// Nearest `CanvasGroup` at or above `tr` (whole-subtree opacity, the
 /// wyr `map_*_opacity` path): own object first, then up to
 /// `max_climb` parents. Custom materials (map roads) ignore vertex
