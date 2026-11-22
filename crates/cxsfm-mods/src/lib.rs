@@ -7,6 +7,7 @@
 //! `cxsfm_sys` (IL2CPP / Unity / FMOD), `cxsfm_input` and `cxsfm_ui`
 //! (shared widgets — see `cxsfm_ui::kit`).
 
+pub mod car_lights;
 pub mod custom_hud;
 pub mod engine_audio;
 pub mod fpv_camera;
@@ -28,4 +29,5 @@ pub fn register_all() {
     custom_hud::register();
     engine_audio::register();
     fpv_drone::register();
+    car_lights::register();
 }

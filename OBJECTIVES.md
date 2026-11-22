@@ -60,6 +60,7 @@ SIGSEGVs in its exit handlers); `tools/cxsfm-hang-dump.sh` covers hangs.
 | Custom HUD | 0.5.0 | [x] bars, arcs, needles, ticks, italic/glow text, live values through field paths (~16 min of driving validated); [ ] text sources + full `label` widget (0.3.0) to validate in game; [x] on-screen editor stable in game (0.4.0); [ ] shapes, justify, "use as variable", named widgets + search (0.4.1) to validate in game; [ ] follows the game HUD (phone, cinematics, garage, dealership) + `show_if` / `hide_if` (0.5.0) to validate in game |
 | Engine Sound | 0.3.0 | [x] FMOD engine-event pitch/volume (cosmetic audio); [ ] phone app (0.3.0) to validate in game |
 | FPV Drone | 0.7.0 | [x] free quadcopter camera on the pad (physics, collisions, rebindable controls, four-rotor sound); [ ] rigid-body flight model, airframes, rebuilt sound (0.6.0) to validate in game; [ ] phone app + random-crash fixes (0.7.0) to validate in game |
+| Car Lights | 0.3.0 | [x] scans of the game's light system (MX-5, skyliner34); [x] headlight blink through the game, seen online (0.2.0); [ ] flash patterns + speed / delay sliders (0.3.0) to validate in game; colours dropped (headlight colour crashed the game) |
 | FPV Camera | — | [ ] parked until per-frame application is possible (`mainthread.rs` phase 2) |
 
 ---
