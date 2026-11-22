@@ -761,3 +761,64 @@ Diagnostic line (zero keypresses needed):
 - To watch: a crash in flight despite this → next step is to turn off
   the world collisions by default (flat floor) until a main-thread
   hook exists.
+
+## Car Lights: how the game drives car lights (scans 2026-11-21)
+
+- Player car root = the GameObject carrying `Prototype.Views.Cars.
+  CarLights.CarCrashBlink` (one instance, named after the car:
+  `mazdamx5cabrio_90`, `skyliner34`). From it:
+  `m_carBehaviour` → `<carModel>k__BackingField` (`CarModel`) →
+  `m_carLightsController` (`CarModelSystem.CarLightsController`, a plain
+  managed object, not a component: `FindObjectsOfType` sees nothing).
+- `CarLightsController`: `SetState(bool, CarLightGroup, bool)`,
+  `GetState(CarLightGroup)`, `Blink(int, CarLightGroup)`,
+  `SetColor(Nullable<Color>, CarLightType)`, `SetLightColor(
+  RealtimeLightAuthoring, Color)`, `SetDuration(float, CarLightGroup)`,
+  `ForceUpdateLightSetupDatas()`. Arrays of 7 slots: `m_states`,
+  `m_blinkCounters`, `m_timers`, `m_durations` (0.25/0.25/0.25/0.5/0.1/
+  0.05), `m_lightsByGroup`, `m_lightsByType` (`List`), `m_lightColorsByType`
+  (`Nullable<Color>`, 20 bytes; headlights set, others none).
+- Enums: `CarLightGroup` Running 0, Main 1, Brake 2, Turn 3, Reverse 4,
+  BackFire 5. `CarLightType` HeadLight 0, TailLight 1, BrakeLight 2,
+  ReverseLight 3, Indicator 4, BackFire 5, PoliceFlashLight 6. Static
+  `m_lightTypeNames` (17): headlight_l/r, taillight_l/r, brakelight_l/r,
+  reverselight_l/r, indicator_lf/rf/lr/rr, backfirelight_0…3,
+  policeflashlight.
+- MX-5: Main 4 lights, BackFire 1, Turn group EMPTY. skyliner34 (police
+  roof): Main 38 (6 headlights + 32 police flash lights), Brake 4, Turn
+  EMPTY. The Turn group has no lights on these models: per-side signals
+  would need per-light work (`SetLightColor` on `m_lightsByType` items).
+- Police bar: `CarX.Street.PoliceLightsController` on the roof part
+  (`…/Roof_stock-1(Clone)/lights_top`): `m_first` (1, 0, 0) /
+  `m_second` (0, 0.16, 1) colours, `m_colorSpeed` 2, intensities 40/90.
+- Game input: `CarLightController.OnLightPerformed` /
+  `OnBlinkersPerformed` (a "blinkers" action exists); photo mode has
+  `HeadLightsToggle` / `HazardLightsToggle`. Replication:
+  `NetworkCarLightsBehaviour.Execute(bool, bool)` (main lights).
+- Scan v2 freeze on the skyliner34: the free reference walk (≤ 600
+  objects) froze the game; replaced by the fixed path above, no freeze
+  since. Free walks over game objects = forbidden on the tick thread.
+- Phase 2 (0.2.0, to validate): `SetState` / `Blink` invoked from the
+  tick thread (third `SetState` bool unknown, passed false); colours =
+  raw write of the `Nullable<Color>` slot + `ForceUpdateLightSetupDatas`
+  (SetColor's Nullable argument is not passed through runtime_invoke on
+  purpose); police = field writes + `enabled`. Colours / police restored
+  on disable.
+- 0.2.0 in game: `SetState` (civic, MX-5) and `Blink` (skyliner34) work;
+  police roof colour / speed writes work (11 applies, no crash).
+  CRASH right after `colour 0 … applied` (MX-5 headlights): raw slot
+  write + `ForceUpdateLightSetupDatas()` invoked from the tick thread —
+  the rebuild of the light setup off the main thread is the suspect.
+  0.3.0: colours are written only (no invoke), marked experimental.
+- Replication seen in game: headlight (Main) blink visible to others,
+  tail-light blink only on our side (the game sends its main lights
+  state, `NetworkCarLightsBehaviour`).
+- 0.3.0 flash patterns: Main toggled with `SetState` on phase flips
+  (≤ 1 call per flip, 60 Hz tick → ~16 ms steps), Main fade
+  (`m_durations[1]`, 0.25 s) set to 0.02 s while running, put back at
+  stop with the Main state found at start. Root kept under the third
+  exception (AGENTS.md).
+- 0.3.0 (user decision 2026-11-21): kept SIMPLE — headlight flash
+  patterns only (pattern + speed + delay sliders). Colours (headlights
+  and police bar), group toggles and the scan tab were removed; the
+  scan findings above stay as the reference.

@@ -59,6 +59,13 @@ nix develop --command bash -c 'cargo test --workspace --lib'
   calls READ-ONLY getters on that kept root (`activeInHierarchy`,
   `CanvasGroup.alpha`, `Canvas.enabled` up its parents) ≤ 4×/s, after
   the same checks (`LiveReader::probe_shown`, `unity::ui_shown`).
+  Third exception (user agreement 2026-11-21): `car_lights` keeps the car
+  root (`CarCrashBlink`) between ticks ONLY while a headlight flash
+  pattern runs — one search at start, readable + alive + same class and
+  the path re-walked before EVERY `SetState`; a failed check stops the
+  pattern (`control::Run`). Writes = the game's `SetState` + the Main
+  fade slot, restored at stop. Colour changes were dropped (the
+  headlight colour rebuild crashed the game).
 - **No Unity call from the present thread**; the tick skips all IL2CPP
   during teardown (domain killed before Vulkan).
 - **No unbounded arithmetic on the render path** (`checked`/saturating
@@ -74,6 +81,11 @@ nix develop --command bash -c 'cargo test --workspace --lib'
   2.36) — check after every toolchain bump:
   `objdump -T target/release/libcxsfm.so | grep -oP "GLIBC_[0-9.]+"`.
 - **Never** any gameplay/economy/physics/network change.
+  Single exception (user agreement 2026-11-21): `car_lights` may drive
+  the car's lights through the game's own light functions even when the
+  game replicates them online (others may see them). Lights only, never
+  anything else, and the mod must show a visible warning about the
+  risks (other players, anti-cheat) before the first use.
 - Mods **disarmed at boot**, restore on disable — except speedometer/map:
   their edits stay on disable (user request), back to originals through
   the Restore button; with auto-load (Settings opt-in), their saves are
